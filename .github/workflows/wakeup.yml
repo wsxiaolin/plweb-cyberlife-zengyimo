@@ -124,14 +124,22 @@ jobs:
           fi
 
       - name: 模型选择
+        env:
+          MODEL_OVERRIDE: ${{ github.event.inputs.model_override }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          CYBERLIFE_API_BASE_URL: ${{ vars.CYBERLIFE_API_BASE_URL }}
+          CYBERLIFE_API_KEY: ${{ secrets.CYBERLIFE_API_KEY }}
+          CYBERLIFE_MODEL: ${{ vars.CYBERLIFE_MODEL }}
         run: |
-          # 主模型优先级：手动覆盖 > repo variable > 默认
-          if [ -n "${{ github.event.inputs.model_override }}" ]; then
-            PRIMARY="${{ github.event.inputs.model_override }}"
-            # 手动指定模型多用于排障：只信任用户给的这一个，不自动扩散到名单
+          # 主模型优先级：手动覆盖 > CyberLife 环境配置 > repo variable > 默认
+          if [ -n "$MODEL_OVERRIDE" ]; then
+            PRIMARY="$MODEL_OVERRIDE"
             CANDIDATES="$PRIMARY"
-          elif [ -n "${{ vars.OPENCODE_MODEL }}" ]; then
-            PRIMARY="${{ vars.OPENCODE_MODEL }}"
+          elif [ -n "$CYBERLIFE_API_BASE_URL" ] && [ -n "$CYBERLIFE_API_KEY" ] && [ -n "$CYBERLIFE_MODEL" ] && node .github/scripts/configure-cyberlife-provider.mjs; then
+            PRIMARY="cyberlife/$CYBERLIFE_MODEL"
+            CANDIDATES="$PRIMARY ${OPENCODE_MODEL_FALLBACKS}"
+          elif [ -n "$OPENCODE_MODEL" ]; then
+            PRIMARY="$OPENCODE_MODEL"
             CANDIDATES="$PRIMARY ${OPENCODE_MODEL_FALLBACKS}"
           else
             PRIMARY="${OPENCODE_MODEL_DEFAULT}"
@@ -150,6 +158,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CYBERLIFE_API_BASE_URL: ${{ vars.CYBERLIFE_API_BASE_URL }}
+          CYBERLIFE_API_KEY: ${{ secrets.CYBERLIFE_API_KEY }}
+          CYBERLIFE_MODEL: ${{ vars.CYBERLIFE_MODEL }}
         run: |
           set +e
           TRIGGER="${{ github.event_name }}"
@@ -222,6 +233,7 @@ jobs:
 
       - name: 收尾 · 校验与自动修复（finalize）
         run: |
+          rm -f opencode.json
           set +e
           python tools/finalize.py --agent-exit "${AGENT_EXIT:-2}"
           echo "FINALIZE_EXIT=$?" >> "$GITHUB_ENV"

@@ -87,10 +87,10 @@
 2. **配置 Secrets**（Settings → Secrets and variables → Actions）：
    - `PLWEB_EMAIL` / `PLWEB_PASSWORD`：社区账号凭据（必须）
    - 可选自备模型的密钥（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `DEEPSEEK_API_KEY` 任一）
-3. **（可选）配置 Variable**：`OPENCODE_MODEL`（默认 `opencode/deepseek-v4-flash-free`，
-   失败后按 `.github/workflows/wakeup.yml` 的 `OPENCODE_MODEL_FALLBACKS` 有序名单自动换模型）
-4. **手动触发一次唤醒**验证：Actions → 唤醒 · Wake → Run workflow
-5. 首次唤醒会执行"出生仪式"（写第一篇日记、认识第一批人）；之后交给生物钟
+3. **（可选）配置 free OpenCode model**：Variable `OPENCODE_MODEL` 可覆盖默认模型，失败后按 `.github/workflows/wakeup.yml` 的 `OPENCODE_MODEL_FALLBACKS` 顺序回退。
+4. **（可选）启用 CyberLife/OpenMinds Responses**：在 Actions 中配置 Secret `CYBERLIFE_API_KEY`，以及 Variables `CYBERLIFE_API_BASE_URL=https://openminds.one/v1`、`CYBERLIFE_MODEL=gpt-6.1-sol`。三项齐全时，唤醒和周反思优先使用该模型；请求失败或配置无效时自动回退到免费 OpenCode。手动唤醒的 `model_override` 优先级最高。
+5. **手动触发一次唤醒**验证：Actions → 唤醒 · Wake → Run workflow
+6. 首次唤醒会执行"出生仪式"（写第一篇日记、认识第一批人）；之后交给生物钟
 
 ## 仓库结构
 

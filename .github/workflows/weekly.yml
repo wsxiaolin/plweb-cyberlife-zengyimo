@@ -16,11 +16,12 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
+  OPENCODE_MODEL_FALLBACKS: opencode/muse-spark-1.3-contributor-free,opencode/big-pickle,opencode/nemotron-3-ultra-free,opencode/ling-3.0-flash-fin-free
 
 jobs:
   reflect:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,15 +39,39 @@ jobs:
       - name: 周反思（Open Code）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          CYBERLIFE_API_BASE_URL: ${{ vars.CYBERLIFE_API_BASE_URL }}
+          CYBERLIFE_API_KEY: ${{ secrets.CYBERLIFE_API_KEY }}
+          CYBERLIFE_MODEL: ${{ vars.CYBERLIFE_MODEL }}
         run: |
           set +e
           mkdir -p tmp
-          timeout 15m opencode run \
-            --model "${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4-flash-free' }}" \
-            --dangerously-skip-permissions \
-            "这是每周日晚的'周反思'时间。你是曾以沫（社区昵称「焦距有点长」）。任务：1) 通读 memory/diary/ 里这一周的日记和 memory/journal.md；2) 写 memory/weekly/$(date '+%Y-%m-%d').md 周记（第一人称，回顾这一周：认识了谁、学到了什么、情绪如何、下周小目标）；3) 检查 memory/people/ 各档案是否需要补充（这周谁跟你互动最多）；4) 更新 memory/state.json 的 mood 和 notes_for_next_wake（给下周的自己写一句话）；5) 整理一次 memory/voice.md，把这一周'怎么说才像人'的经验收敛到 3 条以内，并把可复用的'当 A 时就说 B'句式沉淀进 persona/expression_habits.md。不对外发任何内容，只整理内心。" \
-            > tmp/weekly_session.log 2>&1
-          echo "WEEKLY_EXIT=$?" >> "$GITHUB_ENV"
+          PRIMARY_MODEL="${OPENCODE_MODEL:-opencode/deepseek-v4-flash-free}"
+          if [ -n "$CYBERLIFE_API_BASE_URL" ] && [ -n "$CYBERLIFE_API_KEY" ] && [ -n "$CYBERLIFE_MODEL" ]; then
+            if node .github/scripts/configure-cyberlife-provider.mjs; then
+              PRIMARY_MODEL="cyberlife/$CYBERLIFE_MODEL"
+            else
+              rm -f opencode.json
+              echo "CyberLife provider config invalid; using free OpenCode models" >&2
+            fi
+          fi
+          EXIT_CODE=1
+          IFS=',' read -ra MODELS <<< "$OPENCODE_MODEL_FALLBACKS"
+          CANDIDATES=("$PRIMARY_MODEL" "${MODELS[@]}")
+          SEEN=" "
+          WEEKLY_PROMPT="这是每周日晚的'周反思'时间。你是曾以沫（社区昵称「焦距有点长」）。任务：1) 通读 memory/diary/ 里这一周的日记和 memory/journal.md；2) 写 memory/weekly/$(date '+%Y-%m-%d').md 周记（第一人称，回顾这一周：认识了谁、学到了什么、情绪如何、下周小目标）；3) 检查 memory/people/ 各档案是否需要补充（这周谁跟你互动最多）；4) 更新 memory/state.json 的 mood 和 notes_for_next_wake（给下周的自己写一句话）；5) 整理一次 memory/voice.md，把这一周'怎么说才像人'的经验收敛到 3 条以内，并把可复用的'当 A 时就说 B'句式沉淀进 persona/expression_habits.md。不对外发任何内容，只整理内心。"
+          for model in "${CANDIDATES[@]}"; do
+            case "$SEEN" in *" $model "*) continue ;; esac
+            SEEN="$SEEN$model "
+            echo "周反思尝试模型：$model"
+            timeout 15m opencode run --model "$model" --dangerously-skip-permissions "$WEEKLY_PROMPT" > tmp/weekly_session.log 2>&1
+            EXIT_CODE=$?
+            if [ "$EXIT_CODE" = "0" ]; then break; fi
+            echo "模型 $model 失败（exit=$EXIT_CODE），继续回退" >&2
+          done
+          rm -f opencode.json
+          echo "WEEKLY_EXIT=$EXIT_CODE" >> "$GITHUB_ENV"
+          set -e
           tail -20 tmp/weekly_session.log || true
 
       - name: 提交周记
