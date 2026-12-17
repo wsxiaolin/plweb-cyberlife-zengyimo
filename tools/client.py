@@ -25,6 +25,7 @@ from typing import Any, Optional
 BASE_URL = "https://physics-api-cn.turtlesim.com"
 DEVICE_ID = "7db01528cf13e2199e141c402d79190e"  # 文档推荐固定设备标识
 CLIENT_VERSION = 2411  # 登录协议版本（YYMM）
+USER_AGENT = "plweb-cyberlife-zengyimo/1.0 (+https://github.com/wsxiaolin/plweb-cyberlife-zengyimo)"
 REQUEST_TIMEOUT = 30
 RETRY_BACKOFF = [3, 8, 20]  # 秒
 MIN_INTERVAL = 1.2  # 相邻请求最小间隔（秒），叠加随机抖动
@@ -71,7 +72,11 @@ class PlwebClient:
               extra_headers: Optional[dict] = None) -> dict:
         url = f"{BASE_URL}/{path}"
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        }
         if extra_headers:
             headers.update(extra_headers)
         if self.token:
