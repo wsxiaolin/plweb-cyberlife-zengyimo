@@ -37,9 +37,9 @@ jobs:
               request = urllib.request.Request(URL, data=json.dumps(body).encode(), headers=HEADERS, method='POST')
               try:
                   with urllib.request.urlopen(request, timeout=20) as response:
-                      return response.status, dict(response.headers), response.read(4096)
+                      return response.status, dict(response.headers), response.read()
               except urllib.error.HTTPError as error:
-                  return error.code, dict(error.headers), error.read(4096)
+                  return error.code, dict(error.headers), error.read()
               except Exception as error:
                   raise SystemExit(f'Physics Lab API 网络错误: {type(error).__name__}')
 
