@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: 检出仓库
         uses: actions/checkout@v4
-      - name: 验证 Physics Lab API 登录
+      - name: 先测匿名连通性，再验证 Physics Lab 登录
         env:
           PLWEB_EMAIL: ${{ secrets.PLWEB_EMAIL }}
           PLWEB_PASSWORD: ${{ secrets.PLWEB_PASSWORD }}
@@ -24,51 +24,48 @@ jobs:
           import urllib.error
           import urllib.request
 
-          url = 'https://physics-api-cn.turtlesim.com/Users/Authenticate'
-          body = {
-              'Login': os.environ.get('PLWEB_EMAIL'),
-              'Password': os.environ.get('PLWEB_PASSWORD'),
-              'Version': 2411,
-              'Device': {
-                  'Identifier': '7db01528cf13e2199e141c402d79190e',
-                  'Language': 'Chinese',
-              },
+          URL = 'https://physics-api-cn.turtlesim.com/Users/Authenticate'
+          DEVICE = {'Identifier': '7db01528cf13e2199e141c402d79190e', 'Language': 'Chinese'}
+          HEADERS = {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'User-Agent': 'plweb-api-login-probe/1.0 (+https://github.com/NetLogo-Mobile/plweb-skill)',
           }
-          if not body['Login'] or not body['Password']:
+
+          def authenticate(login, password):
+              body = {'Login': login, 'Password': password, 'Version': 2411, 'Device': DEVICE}
+              request = urllib.request.Request(URL, data=json.dumps(body).encode(), headers=HEADERS, method='POST')
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      return response.status, dict(response.headers), response.read(4096)
+              except urllib.error.HTTPError as error:
+                  return error.code, dict(error.headers), error.read(4096)
+              except Exception as error:
+                  raise SystemExit(f'Physics Lab API 网络错误: {type(error).__name__}')
+
+          def parse(label, http_status, headers, raw):
+              try:
+                  payload = json.loads(raw)
+              except (ValueError, UnicodeDecodeError):
+                  prefix = raw[:180].decode('utf-8', 'replace').replace('\n', ' ').replace('\r', ' ')
+                  print(f'{label}: HTTP={http_status} Content-Type={headers.get("Content-Type", "")} Server={headers.get("Server", "")} CF-Ray={headers.get("CF-Ray", "")} body_prefix={prefix!r}')
+                  return None
+              print(f'{label}: HTTP={http_status} API_Status={payload.get("Status")} Message={payload.get("Message", "")!r}')
+              return payload
+
+          anon_http, anon_headers, anon_raw = authenticate(None, None)
+          anon = parse('ANONYMOUS', anon_http, anon_headers, anon_raw)
+          if anon_http != 200 or not isinstance(anon, dict) or anon.get('Status') != 200:
+              raise SystemExit('匿名 API 探测未通过；未发送账号密码，先排查 Cloudflare/网络出口')
+
+          login = os.environ.get('PLWEB_EMAIL')
+          password = os.environ.get('PLWEB_PASSWORD')
+          if not login or not password:
               raise SystemExit('PLWEB_EMAIL 或 PLWEB_PASSWORD 未配置')
-          request = urllib.request.Request(
-              url,
-              data=json.dumps(body).encode('utf-8'),
-              headers={
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json',
-                  'User-Agent': 'plweb-api-login-probe/1.0 (+https://github.com/NetLogo-Mobile/plweb-skill)',
-              },
-              method='POST',
-          )
-          try:
-              with urllib.request.urlopen(request, timeout=20) as response:
-                  http_status = response.status
-                  raw = response.read(4096)
-          except urllib.error.HTTPError as error:
-              http_status = error.code
-              raw = error.read(4096)
-          except Exception as error:
-              raise SystemExit(f'Physics Lab API 网络错误: {type(error).__name__}')
-
-          try:
-              payload = json.loads(raw)
-          except (ValueError, UnicodeDecodeError):
-              text = raw.decode('utf-8', 'replace').lower()
-              if 'error code: 1010' in text or 'cloudflare' in text:
-                  raise SystemExit(f'HTTP {http_status}: Cloudflare 1010 请求拦截，不代表账号密码错误')
-              raise SystemExit(f'HTTP {http_status}: 非 JSON 响应，未能判断账号凭据')
-
-          status = payload.get('Status')
-          message = payload.get('Message', '')
-          print(f'HTTP={http_status} API_Status={status} Message={message!r}')
-          if http_status == 200 and status == 200:
-              print('AUTH_PROBE=SUCCESS（凭据有效；未保存 Token/AuthCode，未调用其他接口）')
+          http_status, response_headers, raw = authenticate(login, password)
+          result = parse('ACCOUNT_AUTH', http_status, response_headers, raw)
+          if http_status == 200 and isinstance(result, dict) and result.get('Status') == 200:
+              print('AUTH_PROBE=SUCCESS（凭据有效；Token/AuthCode 未保存或输出；未调用社区读写接口）')
           else:
-              raise SystemExit('AUTH_PROBE=FAILED')
+              raise SystemExit('AUTH_PROBE=FAILED（上方为 HTTP/API 层错误；未调用社区读写接口）')
           PY
